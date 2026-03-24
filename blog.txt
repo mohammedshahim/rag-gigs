@@ -1,0 +1,436 @@
+Sidebar menu
+Search
+
+Get app
+Write
+Notifications
+
+MUHAMMED SHAHIM T
+Home
+Library
+Profile
+Stories
+Stats
+Following
+The Medium Blog
+The Medium Blog
+Find writers and publications to follow.
+
+See suggestions
+Get unlimited access to the best of Medium for less than $1/week.
+Become a member
+
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+AImonks (https://medium.com/aimonks) is an AI-Educational Publication.
+
+Follow publication
+
+Top highlight
+
+
+1
+
+Using Pinecone Vector Database: A beginner guide
+M K Pavan Kumar
+M K Pavan Kumar
+
+Follow
+5 min read
+·
+Jun 22, 2023
+27
+
+
+1
+
+
+
+
+
+Pinecone is not a traditional database, but rather a cloud-native vector database specifically designed for similarity search and recommendation systems. It provides a highly efficient and scalable solution for storing and querying high-dimensional vector data.
+
+Press enter or click to view image in full size
+
+credits to author (M K Pavan Kumar)
+Introduction:
+
+In similarity search applications, data points are represented as vectors, where each dimension of the vector corresponds to a feature or attribute. Pinecone’s primary goal is to enable fast and accurate similarity searches across vast amounts of vector data.
+
+Pinecone leverages advanced indexing and search algorithms to optimize the performance of similarity search queries. It uses an indexing technique called Approximate Nearest Neighbour (ANN) search, which allows for efficient retrieval of vectors that are similar or closest to a given query vector. By using approximate methods, Pinecone can achieve low-latency search operations even with extremely large datasets.
+
+One of the key advantages of Pinecone is its scalability. It can handle massive amounts of vector data and support real-time updates, making it suitable for high-velocity data streams. It can seamlessly scale horizontally by distributing data and search operations across multiple nodes, ensuring both high throughput and low latency.
+
+Pinecone also provides a user-friendly API that simplifies the integration and usage of the database in applications. It has got the API for all major languages like Python, Javascript, NodeJS etc.
+
+In this article we will see how we can access Pinecone with Python API and expose the operations on pinecone as APIs with the help of FastAPI.
+
+Without any further delay let us start the topic.
+
+Implementation:
+
+Download the Medium app
+The first step in starting this implementation would be creating an account in pinecone and setting a project in pinecone using their console called pinecone console.
+
+Press enter or click to view image in full size
+
+pinecone console with the project created and org name setup.
+after the project setup, select that project and navigate to the API Keys in the left navigation to get the environment & api key as shown below.
+
+Press enter or click to view image in full size
+
+console showing the Environment & api key
+Now let us start with the FastAPI + pinecone library to start interacting with pinecone cloud db. let us create a project named pinecone-quickstart place requirements.txt as below.
+
+pinecone-client~=2.2.2
+python-dotenv~=1.0.0
+fastapi~=0.97.0
+uvicorn~=0.22.0
+Let us start creating a class called as PineconeOperations as below.
+
+import pinecone
+import os
+import json
+from dotenv import load_dotenv, find_dotenv
+
+
+class PineconeOperations:
+
+    def __init__(self):
+        _ = load_dotenv(find_dotenv())  # read local .env file
+        api_key = os.getenv('PINECONE_KEY')
+        api_env = os.getenv('PINECONE_ENVIRONMENT')
+
+        pinecone.init(
+            api_key=api_key,
+            environment=api_env
+        )
+        self.index = None
+
+    def create_index(self, index_name='default') -> list:
+        # fetch the list of indexes
+        indexes = pinecone.list_indexes()
+
+        # create index if there are no indexes found
+        if len(indexes) == 0:
+            pinecone.create_index(index_name, dimension=8, metric="euclidean")
+
+        return indexes
+
+    def connect_index(self):
+        indexes = self.create_index()
+        # connect to a specific index
+        self.index = pinecone.Index(indexes[0])
+
+    def upsert(self, data):
+        # sample data of the format
+        # [
+        #     ("A", [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]),
+        #     ("B", [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2]),
+        #     ("C", [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]),
+        #     ("D", [0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4, 0.4]),
+        #     ("E", [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])
+        # ]
+        # Upsert sample data (5 8-dimensional vectors)
+        return json.loads(str(self.index.upsert(vectors=data, namespace="quickstart")).replace("'", '"'))
+
+    def fetch_stats(self):
+        # fetches stats about the index
+        stats = self.index.describe_index_stats()
+        return str(stats)
+
+    def query(self, query_vector):
+        # query from the index, eg: [0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+        response = self.index.query(
+            vector=query_vector,
+            top_k=2,
+            include_values=True,
+            namespace="quickstart"
+        )
+        return json.loads(str(response).replace("'", '"'))
+Now let us create a fastapi routes to access the operations of pinecone created above. create a file called main.py and keep the below routes in that file.
+
+from fastapi import FastAPI
+from typing import List, Tuple, Any
+from pydantic.main import BaseModel
+from pineconecore.pineconeops import PineconeOperations
+
+app = FastAPI()
+pineconeOps = PineconeOperations()
+
+
+class Data(BaseModel):
+    payload: List[Tuple[Any, Any]]
+
+
+@app.get("/api/v1/health")
+async def root():
+    return {"message": "OK"}
+
+
+@app.post("/api/v1/index")
+async def create_index(name: str):
+    return pineconeOps.create_index(index_name=name)
+
+
+@app.get("/api/v1/index/stats")
+async def stats():
+    return pineconeOps.fetch_stats()
+
+
+@app.get("/api/v1/connect")
+async def create_index():
+    return pineconeOps.connect_index()
+
+
+@app.post("/api/v1/vectors")
+async def create_index(data: Data):
+    return pineconeOps.upsert(data=data.payload)
+
+
+@app.post("/api/v1/search-vector")
+async def create_index(payload: List[Any]):
+    return pineconeOps.query(query_vector=payload)
+
+navigate to the location where main.py is present and run the below command.
+
+uvicorn main:app --reload
+if everything goes well then you should see the below log in the console of your terminal window.
+
+Press enter or click to view image in full size
+
+terminal showing the application run status
+once the application is running, launch the browser and hit the below FastAPI — Swagger UI.
+
+Press enter or click to view image in full size
+
+FastAPI swagger ui with operations.
+Now we are ready to do some operations on pinecone by using our swagger and once you save some data to database and go to pinecone console and navigate to indexes menu in left navigation this is how it should look like. in my case i create 9 vectors some with namespace and some without namespace.
+
+Press enter or click to view image in full size
+
+pinecone console showing the vectors that got created
+Conclusion:
+
+In summary, using a Pinecone vector database offers several advantages. It enables efficient and accurate retrieval of similar vectors, making it suitable for recommendation systems, anomaly detection, and search engines. Pinecone can handle large-scale datasets, ensuring real-time search capabilities even with massive data volumes. Its flexibility in handling diverse vector types allows businesses to leverage various data formats. Pinecone provides a developer-friendly experience with an easy-to-use API and integration options. With Pinecone, businesses can unlock the potential of their data, extract valuable insights, and deliver personalized user experiences.
+
+Pinecone
+Vector Database
+Recomendation Systems
+Semantic Search
+Information Retrieval
+27
+
+
+1
+
+
+
+
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+Published in 𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+6.1K followers
+·
+Last published 17 hours ago
+AImonks (https://medium.com/aimonks) is an AI-Educational Publication.
+
+
+Follow
+M K Pavan Kumar
+Written by M K Pavan Kumar
+2.8K followers
+·
+203 following
+Distinguished AI Architect by profession, blogger by passion
+
+
+Follow
+Responses (1)
+MUHAMMED SHAHIM T
+MUHAMMED SHAHIM T
+﻿
+
+Cancel
+Respond
+Mr Ngodi
+Mr Ngodi
+
+Apr 27, 2025
+
+
+It uses an indexing technique called Approximate Nearest Neighbour (ANN) search, which allows for efficient retrieval of vectors that are similar or closest to a given query vector
+
+ANN is not an indexing technique! ANN is searching technique or approach. You need separate Indexing strategies to make ANN perform better such as IVF.
+1
+
+Reply
+
+More from M K Pavan Kumar and 𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+Building a Multimodal Retrieval System with Gemini Embeddings, MinIO, and Qdrant
+Stackademic
+In
+
+Stackademic
+
+by
+
+M K Pavan Kumar
+
+Building a Multimodal Retrieval System with Gemini Embeddings, MinIO, and Qdrant
+If we want to build a retrieval system that works across different types of content, things quickly become challenging. Imagine a scenario…
+Mar 14
+58
+
+
+Claude Code Productivity Nuke: One-Click Summons 112 Agents + 16 Team Workflows
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+In
+
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+
+by
+
+JIN
+
+Claude Code Productivity Nuke: One-Click Summons 112 Agents + 16 Team Workflows
+Claude Code
+
+Mar 4
+109
+
+
+MCP Architecture : All you need
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+In
+
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+
+by
+
+Sweety Tripathi
+
+MCP Architecture : All you need
+The Model Context Protocol (MCP) is a modern, standardized way to let large language models (LLMs) seamlessly connect with external tools…
+Oct 8, 2025
+57
+
+
+Building a Semantic Code Retrieval System from Scratch
+M K Pavan Kumar
+M K Pavan Kumar
+
+Building a Semantic Code Retrieval System from Scratch
+Search in a code repository that spans thousands of files and tens of thousands of lines is already difficult. Traditional keyword search…
+Mar 8
+57
+1
+
+
+See all from M K Pavan Kumar
+See all from 𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+Recommended from Medium
+Building a Scalable, Production-Grade Agentic RAG Pipeline
+Level Up Coding
+In
+
+Level Up Coding
+
+by
+
+Fareed Khan
+
+Building a Scalable, Production-Grade Agentic RAG Pipeline
+Autoscaling, Evaluation, AI Compute Workflows and more
+
+Jan 1
+1.6K
+19
+
+
+A Beginner’s Guide to Production-Grade Agentic RAG ( 6 RAG Patterns Explained with Examples)
+Towards AI
+In
+
+Towards AI
+
+by
+
+Divy Yadav
+
+A Beginner’s Guide to Production-Grade Agentic RAG ( 6 RAG Patterns Explained with Examples)
+Six Agentic RAG patterns explained with real production trade-offs
+
+Feb 10
+320
+4
+
+
+Local LLMs That Can Replace Claude Code
+Agent Native
+Agent Native
+
+Local LLMs That Can Replace Claude Code
+Editor’s note: While hardware tiers remain valuable context for this article, we’ve published an updated list for the models themselves:
+
+Jan 20
+1.7K
+51
+
+
+🚀 Transcribing Quran Recitation Using AI — Step-by-Step Guide Using Tarteel Whisper Model
+KoshurAI
+KoshurAI
+
+🚀 Transcribing Quran Recitation Using AI — Step-by-Step Guide Using Tarteel Whisper Model
+✨ Turning Quran Recitation into Text Using Open-Source AI
+
+Feb 16
+1
+
+
+MCP Architecture : All you need
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+In
+
+𝐀𝐈 𝐦𝐨𝐧𝐤𝐬.𝐢𝐨
+
+by
+
+Sweety Tripathi
+
+MCP Architecture : All you need
+The Model Context Protocol (MCP) is a modern, standardized way to let large language models (LLMs) seamlessly connect with external tools…
+Oct 8, 2025
+57
+
+
+Mastering LLM Assessment with DeepEval: A Comprehensive Guide
+Adi Insights and Innovations
+Adi Insights and Innovations
+
+Mastering LLM Assessment with DeepEval: A Comprehensive Guide
+As Large Language Models (LLMs) become more ingrained in applications from chatbots to content generation, evaluating their performance is…
+
+Oct 9, 2025
+
+
+See more recommendations
+Help
+
+Status
+
+About
+
+Careers
+
+Press
+
+Blog
+
+Privacy
+
+Rules
+
+Terms
+
+Text to speech
